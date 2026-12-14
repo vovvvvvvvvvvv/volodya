@@ -1,0 +1,51 @@
+name: Build installer
+
+# Запускается вручную кнопкой "Run workflow" на вкладке Actions
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Get files
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install libraries
+        run: python -m pip install --upgrade pip pyinstaller faster-whisper
+
+      - name: Download ffmpeg
+        shell: powershell
+        run: |
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force -Path ffmpeg_bin | Out-Null
+          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile 'ffmpeg.zip'
+          Expand-Archive -Path 'ffmpeg.zip' -DestinationPath 'ffmpeg_tmp' -Force
+          Get-ChildItem -Path 'ffmpeg_tmp' -Recurse -Include 'ffmpeg.exe','ffprobe.exe' | Copy-Item -Destination 'ffmpeg_bin' -Force
+
+      - name: Build VideoMaker.exe
+        run: python -m PyInstaller --noconfirm --clean --windowed --name VideoMaker --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all tokenizers --collect-all av --add-data "Anton-Regular.ttf;fonts" --add-data "OFL.txt;fonts" video_app.py
+
+      - name: Add ffmpeg to the app
+        shell: powershell
+        run: |
+          Copy-Item ffmpeg_bin\ffmpeg.exe dist\VideoMaker\ -Force
+          Copy-Item ffmpeg_bin\ffprobe.exe dist\VideoMaker\ -Force
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+
+      - name: Save installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: VideoMaker_Setup
+          path: Output/VideoMaker_Setup.exe
